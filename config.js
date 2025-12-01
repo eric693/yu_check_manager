@@ -2,7 +2,7 @@
 
 const API_CONFIG = {
   // 正式環境的 API URL
-  apiUrl: "https://script.google.com/macros/s/AKfycbwQeSXcQUO4zgazZb9yxq6EvA1mcmtZTWpuv-LWTApIirGOG_7OGTIYx3beLjGNKz8fgQ/exec",
+  apiUrl: "https://script.google.com/macros/s/AKfycbxNTtTeSydlEqrZbZc-S_tj9cWy2HEn4_llKpyPRX5MtM_i0S2QudwKNiKxSPy412vqdw/exec",
   
   // 新增回呼網址
   redirectUrl: "https://eric693.github.io/yu_check_manager/"
