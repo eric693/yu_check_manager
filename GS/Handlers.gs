@@ -1749,6 +1749,83 @@ function handleGetDailySalaryRecords(params) {
   }
 }
 
+
+/**
+ * 處理新增 WiFi
+ */
+function handleAddWiFi(params) {
+  try {
+    if (!params.token || !validateSession(params.token)) {
+      return { ok: false, msg: "未授權" };
+    }
+    
+    const wifiData = {
+      ssid: params.ssid,
+      bssid: params.bssid,
+      locationName: params.locationName,
+      note: params.note
+    };
+    
+    const result = addWiFiConfig(wifiData);
+    return { ok: result.success, msg: result.message };
+    
+  } catch (error) {
+    Logger.log('❌ handleAddWiFi 錯誤: ' + error);
+    return { ok: false, msg: error.message };
+  }
+}
+
+/**
+ * 處理取得 WiFi 列表
+ */
+function handleGetWiFiConfigs(params) {
+  try {
+    if (!params.token || !validateSession(params.token)) {
+      return { ok: false, msg: "未授權" };
+    }
+    
+    const result = getAllWiFiConfigs();
+    return { ok: result.success, data: result.data, msg: result.message };
+    
+  } catch (error) {
+    return { ok: false, msg: error.message };
+  }
+}
+
+/**
+ * 處理 WiFi 驗證
+ */
+function handleValidateWiFi(params) {
+  try {
+    if (!params.token || !validateSession(params.token)) {
+      return { ok: false, msg: "未授權" };
+    }
+    
+    const result = validateWiFi(params.ssid, params.bssid);
+    return { ok: result.success, locationName: result.locationName, msg: result.message };
+    
+  } catch (error) {
+    return { ok: false, msg: error.message };
+  }
+}
+
+/**
+ * 處理停用 WiFi
+ */
+function handleDisableWiFi(params) {
+  try {
+    if (!params.token || !validateSession(params.token)) {
+      return { ok: false, msg: "未授權" };
+    }
+    
+    const result = disableWiFiConfig(params.ssid);
+    return { ok: result.success, msg: result.message };
+    
+  } catch (error) {
+    return { ok: false, msg: error.message };
+  }
+}
+
 /**
  * ✅ 處理 initApp（合併 checkSession 和 getAbnormalRecords）
  */

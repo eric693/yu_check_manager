@@ -130,7 +130,18 @@ function doGet(e) {
         return respond1(handleGetAllDailyEmployees(e.parameter));
       case "getDailySalaryRecords":
         return respond1(handleGetDailySalaryRecords(e.parameter));
+      
+
+      case "addWiFi":
+        return respond1(handleAddWiFi(e.parameter));
+      case "getWiFiConfigs":
+        return respond1(handleGetWiFiConfigs(e.parameter));
+      case "validateWiFi":
+        return respond1(handleValidateWiFi(e.parameter));
+      case "disableWiFi":
+        return respond1(handleDisableWiFi(e.parameter));
       // ==================== 測試端點 ====================
+
       case "initApp":
         return respond1(handleInitApp(e.parameter));
       case "testEndpoint":

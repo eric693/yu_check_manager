@@ -74,6 +74,10 @@ function checkAttendanceAbnormal(attendanceRows) {
       
       if (dateStr < today && !isWeekend) {
         allDatesInMonth.push(dateStr);
+      } else if (dateStr < today && isWeekend) {
+        // 週末有打卡紀錄才納入檢查
+        const hasRecord = dailyRecords[targetUserId]?.[dateStr]?.some(r => r.note !== "系統虛擬卡");
+        if (hasRecord) allDatesInMonth.push(dateStr);
       }
     }
     Logger.log(`📅 本月應檢查的日期數: ${allDatesInMonth.length}`);

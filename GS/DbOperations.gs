@@ -622,7 +622,7 @@ function addLocation(name, lat, lng) {
   }
   
   const sh = SpreadsheetApp.getActive().getSheetByName(SHEET_LOCATIONS);
-  sh.appendRow(["", name, lat, lng, "100"]);
+  sh.appendRow(["", name, lat, lng, "1000"]);
   return { ok: true, code: "LOCATION_ADD_SUCCESS" };
 }
 
