@@ -1545,11 +1545,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     const otoken = params.get('code');
     
     if (otoken) {
+        // LINE 授權碼只能使用一次：先把網址參數清掉，避免重新整理／上一頁時重送同一組 code
+        history.replaceState({}, '', window.location.pathname);
+
+        // 同一個 code 已處理過就不再送出（避免初始化被執行兩次造成 invalid_grant）
+        const usedCode = sessionStorage.getItem("usedLineCode");
+        if (usedCode === otoken) {
+            ensureLogin();
+            return;
+        }
+        sessionStorage.setItem("usedLineCode", otoken);
+
         try {
-            const res = await callApifetch(`getProfile&otoken=${otoken}`);
+            const res = await callApifetch(`getProfile&otoken=${encodeURIComponent(otoken)}`);
             if (res.ok && res.sToken) {
                 localStorage.setItem("sessionToken", res.sToken);
-                history.replaceState({}, '', window.location.pathname);
+                sessionStorage.removeItem("usedLineCode");
                 ensureLogin();
             } else {
                 showNotification(t("ERROR_LOGIN_FAILED", { msg: res.msg || t("UNKNOWN_ERROR") }), "error");
