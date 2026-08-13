@@ -43,12 +43,25 @@ function parseIdToken_(idToken) {
 }
 
 function getLineUserInfo_(tokenJson) {
+  // id_token 已包含 sub / name / picture / email，直接解析可省下一次 /v2/profile 的網路往返
+  if (tokenJson.id_token) {
+    const payload = parseIdToken_(tokenJson.id_token);
+    if (payload.sub) {
+      return {
+        userId: payload.sub,
+        displayName: payload.name || "",
+        pictureUrl: payload.picture || "",
+        email: payload.email || ""
+      };
+    }
+  }
+
+  // 後備：id_token 缺漏時才呼叫 profile API
   const profile = getLineProfile_(tokenJson.access_token);
-  const payload = parseIdToken_(tokenJson.id_token);
   return {
     userId: profile.userId,
     displayName: profile.displayName,
     pictureUrl: profile.pictureUrl,
-    email: payload.email || ""
+    email: ""
   };
 }

@@ -1548,26 +1548,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         // LINE 授權碼只能使用一次：先把網址參數清掉，避免重新整理／上一頁時重送同一組 code
         history.replaceState({}, '', window.location.pathname);
 
-        // 同一個 code 已處理過就不再送出（避免初始化被執行兩次造成 invalid_grant）
-        const usedCode = sessionStorage.getItem("usedLineCode");
-        if (usedCode === otoken) {
-            ensureLogin();
-            return;
-        }
-        sessionStorage.setItem("usedLineCode", otoken);
-
-        try {
-            const res = await callApifetch(`getProfile&otoken=${encodeURIComponent(otoken)}`);
-            if (res.ok && res.sToken) {
-                localStorage.setItem("sessionToken", res.sToken);
-                sessionStorage.removeItem("usedLineCode");
-                ensureLogin();
-            } else {
-                showNotification(t("ERROR_LOGIN_FAILED", { msg: res.msg || t("UNKNOWN_ERROR") }), "error");
-                loginBtn.style.display = 'block';
+        // 後端已對同一組 code 做快取，重送不會再出現 invalid_grant；
+        // 這裡再加一次網路層重試，避免 Apps Script 冷啟逾時就直接判定登入失敗
+        let res = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                res = await callApifetch(`getProfile&otoken=${encodeURIComponent(otoken)}`);
+                if (res && res.ok && res.sToken) break;
+            } catch (err) {
+                console.error("getProfile 失敗，第 " + (attempt + 1) + " 次", err);
+                res = null;
             }
-        } catch (err) {
-            console.error(err);
+        }
+
+        if (res && res.ok && res.sToken) {
+            localStorage.setItem("sessionToken", res.sToken);
+            ensureLogin();
+        } else {
+            showNotification(t("ERROR_LOGIN_FAILED", { msg: (res && res.msg) || t("UNKNOWN_ERROR") }), "error");
             loginBtn.style.display = 'block';
         }
     } else {
@@ -1576,8 +1574,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     // 綁定按鈕事件
     loginBtn.onclick = async () => {
+        // 若已設定 lineChannelId，直接在前端組授權網址，省掉一次 Apps Script 往返
+        const channelId = (typeof API_CONFIG !== "undefined" && API_CONFIG.lineChannelId) || "";
+        if (channelId) {
+            const state = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
+            const redirect = encodeURIComponent(API_CONFIG.redirectUrl);
+            window.location.href = `https://access.line.me/oauth2/v2.1/authorize?response_type=code`
+                + `&client_id=${encodeURIComponent(channelId)}`
+                + `&redirect_uri=${redirect}&state=${state}`
+                + `&scope=${encodeURIComponent('openid profile email')}`;
+            return;
+        }
+
+        // 後備：沿用後端產生的授權網址
         const res = await callApifetch("getLoginUrl");
-        if (res.url) window.location.href = res.url;
+        if (res.url) {
+            window.location.href = res.url;
+        } else {
+            showNotification(t("ERROR_LOGIN_FAILED", { msg: t("UNKNOWN_ERROR") }), "error");
+        }
     };
     
     logoutBtn.onclick = () => {

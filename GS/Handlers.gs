@@ -3,16 +3,47 @@
 // ==================== 登入與認證相關 ====================
 
 function handleGetProfile(code) {
-  const tokenResp = exchangeCodeForToken_(code);
-  const profile   = getLineUserInfo_(tokenResp);
-  const sToken    = writeSession_(profile.userId);
-  writeEmployee_(profile);
-  return {
-    ok: true,
-    code: "WELCOME_BACK",
-    params: { name: profile.displayName },
-    sToken
-  };
+  if (!code) return { ok: false, code: "ERR_INVALID_TOKEN" };
+
+  const cache    = CacheService.getScriptCache();
+  const cacheKey = "lineCode_" + Utilities.base64EncodeWebSafe(code).slice(0, 200);
+
+  // 同一個 LINE 授權碼可能被重送（重新整理、LINE 內建瀏覽器預先載入、網路重試）。
+  // LINE 的 code 只能兌換一次，第二次一定回 invalid_grant，
+  // 因此把第一次的結果快取起來，重送時直接回傳同一個 session，不再打 LINE。
+  const cached = cache.get(cacheKey);
+  if (cached) return JSON.parse(cached);
+
+  // 避免同一個 code 被兩個並行請求同時拿去兌換
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);
+  } catch (e) {
+    // 取不到鎖就繼續往下走，最壞情況等同於原本行為
+  }
+
+  try {
+    const again = cache.get(cacheKey);
+    if (again) return JSON.parse(again);
+
+    const tokenResp = exchangeCodeForToken_(code);
+    const profile   = getLineUserInfo_(tokenResp);
+    const sToken    = writeSession_(profile.userId);
+    writeEmployee_(profile);
+
+    const result = {
+      ok: true,
+      code: "WELCOME_BACK",
+      params: { name: profile.displayName },
+      sToken
+    };
+
+    // 授權碼本身壽命很短，快取 10 分鐘足以涵蓋所有重送
+    cache.put(cacheKey, JSON.stringify(result), 600);
+    return result;
+  } finally {
+    try { lock.releaseLock(); } catch (e) {}
+  }
 }
 
 function handleGetLoginUrl() {
