@@ -130,7 +130,7 @@ function renderOvertimeRecords(requests, container) {
                 </span>
             </div>
             <p class="text-sm text-gray-600 dark:text-gray-400 mb-2">
-                <strong data-i18n="OVERTIME_REASON_LABEL">申請原因：</strong>${req.reason}
+                <strong data-i18n="OVERTIME_REASON_LABEL">申請原因：</strong>${escapeHtml(req.reason)}
             </p>
             ${req.reviewComment ? `
                 <p class="text-sm text-gray-500 dark:text-gray-400 italic">
@@ -296,7 +296,7 @@ function renderPendingOvertimeRequests(requests, container) {
             <div class="space-y-2">
                 <div class="flex justify-between items-start">
                     <div>
-                        <p class="font-semibold text-gray-800 dark:text-white">${req.employeeName}</p>
+                        <p class="font-semibold text-gray-800 dark:text-white">${escapeHtml(req.employeeName)}</p>
                         <p class="text-sm text-gray-600 dark:text-gray-400">
                             ${req.overtimeDate} | ${startTime} - ${endTime}
                         </p>
@@ -306,7 +306,7 @@ function renderPendingOvertimeRequests(requests, container) {
                     </div>
                 </div>
                 <p class="text-sm text-gray-600 dark:text-gray-400">
-                    <strong data-i18n="OVERTIME_REASON_LABEL">申請原因：</strong>${req.reason}
+                    <strong data-i18n="OVERTIME_REASON_LABEL">申請原因：</strong>${escapeHtml(req.reason)}
                 </p>
                 <div class="flex space-x-2 mt-3">
                     <button 

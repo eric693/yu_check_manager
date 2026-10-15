@@ -3,6 +3,15 @@
  * 功能: 查看/新增/編輯/刪除排班、批量上傳、月曆顯示、統計分析
  */
 
+/**
+ * 跳脫使用者輸入的文字，避免插入 innerHTML 時被當成 HTML 執行
+ */
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[ch]);
+}
+
 // ========== 全域變數 ==========
 let currentShifts = [];
 let allEmployees = [];
@@ -488,11 +497,11 @@ function createShiftItem(shift) {
     
     div.innerHTML = `
         <div class="shift-info">
-            <h3>${shift.employeeName} ${shiftTypeBadge}</h3>
+            <h3>${escapeHtml(shift.employeeName)} ${shiftTypeBadge}</h3>
             <p>日期: ${formatDate(shift.date)}</p>
             <p>時間: ${startTime} - ${endTime}</p>
-            <p>地點: ${shift.location}</p>
-            ${shift.note ? `<p>備註: ${shift.note}</p>` : ''}
+            <p>地點: ${escapeHtml(shift.location)}</p>
+            ${shift.note ? `<p>備註: ${escapeHtml(shift.note)}</p>` : ''}
         </div>
         <div class="shift-actions">
             <button class="btn-icon" onclick="editShift('${shift.shiftId}')">編輯</button>
@@ -931,12 +940,12 @@ function displayBatchPreview(data) {
     data.slice(0, 10).forEach(row => {
         html += '<tr style="border-bottom: 1px solid #eee;">';
         html += `<td>${row.employeeId}</td>`;
-        html += `<td>${row.employeeName}</td>`;
+        html += `<td>${escapeHtml(row.employeeName)}</td>`;
         html += `<td>${row.date}</td>`;
         html += `<td>${row.shiftType}</td>`;
         html += `<td>${row.startTime}</td>`;
         html += `<td>${row.endTime}</td>`;
-        html += `<td>${row.location}</td>`;
+        html += `<td>${escapeHtml(row.location)}</td>`;
         html += '</tr>';
     });
     
@@ -1242,8 +1251,8 @@ function displayMonthCalendar(shifts) {
                         return `
                         <div class="shift-item-mini ${getShiftClass(shift.shiftType)}" 
                              onclick="showShiftDetail('${shift.shiftId}')"
-                             title="${shift.employeeName} - ${shift.shiftType} (${startTime}-${endTime})">
-                            <div class="shift-item-name">${shift.employeeName}</div>
+                             title="${escapeHtml(shift.employeeName)} - ${escapeHtml(shift.shiftType)} (${startTime}-${endTime})">
+                            <div class="shift-item-name">${escapeHtml(shift.employeeName)}</div>
                             <div class="shift-item-time">${startTime}-${endTime}</div>
                         </div>
                     `}).join('')}
@@ -1333,7 +1342,7 @@ function displayShiftDistribution(shifts) {
         const percentage = (count / maxCount * 100).toFixed(0);
         html += `
             <div class="distribution-bar-item">
-                <div class="distribution-bar-label">${name}</div>
+                <div class="distribution-bar-label">${escapeHtml(name)}</div>
                 <div class="distribution-bar-container">
                     <div class="distribution-bar" style="width: ${percentage}%">
                         <div class="distribution-bar-value">${count} 班</div>

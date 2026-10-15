@@ -18,8 +18,7 @@ function writeEmployee_(profile) {
       sheet.getRange(i + 1, 2).setValue(profile.email || "");
       sheet.getRange(i + 1, 3).setValue(profile.displayName);
       sheet.getRange(i + 1, 4).setValue(profile.pictureUrl);
-      sheet.getRange(i + 1, 6).setValue("管理員");
-      sheet.getRange(i + 1, 8).setValue("啟用");
+      // 部門（權限）與狀態由管理員在試算表維護，登入時不覆寫
       Logger.log(`✅ 更新員工 ${employeeId}`);
       return values[i];
     }
@@ -32,7 +31,7 @@ function writeEmployee_(profile) {
     profile.displayName,
     profile.pictureUrl,
     new Date(),
-    "管理員",
+    "員工",
     "",
     "啟用"
   ];
@@ -58,7 +57,7 @@ function findEmployeeByLineUserId_(userId) {
         email: values[i][1] || "",
         name: values[i][2],
         picture: values[i][3],
-        dept: values[i][5] || "管理員",
+        dept: values[i][5] || "員工",
         status: values[i][7] || "啟用"
       };
     }
@@ -386,6 +385,9 @@ function checkSession_(sessionToken) {
         Logger.log("❌ Session 檢查失敗: " + JSON.stringify(employee));
         return { ok: false, code: employee.code };
       }
+      if (employee.status && employee.status !== "啟用") {
+        return { ok: false, code: "ERR_ACCOUNT_DISABLED" };
+      }
       
       // ⭐⭐⭐ 關鍵修正：不要返回整個 employee 物件，而是只返回純淨的 user 資料
       return { 
@@ -452,6 +454,8 @@ function punch(sessionToken, type, lat, lng, note) {
   const employee = checkSession_(sessionToken);
   const user = employee.user;
   if (!user) return { ok: false, code: "ERR_SESSION_INVALID" };
+  if (type !== "上班" && type !== "下班") return { ok: false, code: "ERR_INVALID_INPUT" };
+  if (isNaN(lat) || isNaN(lng)) return { ok: false, code: "ERR_INVALID_INPUT" };
 
   const shLoc = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_LOCATIONS);
   const lastRow = shLoc.getLastRow();
@@ -504,6 +508,8 @@ function punchAdjusted(sessionToken, type, punchDate, lat, lng, note) {
   const employee = checkSession_(sessionToken);
   const user = employee.user;
   if (!user) return { ok: false, code: "ERR_SESSION_INVALID" };
+  if (type !== "上班" && type !== "下班") return { ok: false, code: "ERR_INVALID_INPUT" };
+  if (isNaN(punchDate.getTime()) || punchDate > new Date()) return { ok: false, code: "ERR_AFTER_TODAY" };
 
   const sh = SpreadsheetApp.getActive().getSheetByName(SHEET_ATTENDANCE);
   sh.appendRow([
@@ -523,20 +529,22 @@ function punchAdjusted(sessionToken, type, punchDate, lat, lng, note) {
 }
 
 /**
+ * 跨日下班卡最長可歸屬到前一筆上班卡的時數（例如 23:00 上班、隔天 00:07 下班）
+ */
+const OVERNIGHT_MAX_HOURS = 16;
+
+/**
  * 取得出勤紀錄
+ * 每筆會帶 workDate（歸屬工作日）：跨過午夜的下班卡會歸到對應上班卡那一天
  */
 function getAttendanceRecords(monthParam, userIdParam) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_ATTENDANCE);
   const values = sheet.getDataRange().getValues().slice(1);
   
-  return values.filter(row => {
+  // 先取該員工全部紀錄做配對，月初/月底跨日的班才不會被月份切斷
+  const records = values.filter(row => {
     if (!row[0]) return false;
-    
-    const d = new Date(row[0]);
-    const yyyy_mm = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
-    const monthMatch = yyyy_mm === monthParam;
-    const userMatch = userIdParam ? row[1] === userIdParam : true;
-    return monthMatch && userMatch;
+    return userIdParam ? row[1] === userIdParam : true;
   }).map(r => ({
     date: r[0],
     userId: r[1],
@@ -549,6 +557,43 @@ function getAttendanceRecords(monthParam, userIdParam) {
     audit: r[8],
     device: r[9]
   }));
+
+  assignWorkDates_(records);
+
+  return records.filter(r => r.workDate && r.workDate.substring(0, 7) === monthParam);
+}
+
+/**
+ * 依時間順序把上班/下班配對，下班卡的 workDate 設為配對到的上班卡日期
+ * 支援一天多段班（上班→下班→上班→下班）與跨日班
+ */
+function assignWorkDates_(records) {
+  const byUser = {};
+  records.forEach(r => {
+    r.workDate = getYmdFromRow(r);
+    (byUser[r.userId] = byUser[r.userId] || []).push(r);
+  });
+
+  Object.keys(byUser).forEach(userId => {
+    const list = byUser[userId].sort((a, b) => new Date(a.date) - new Date(b.date));
+    let openIn = null;
+
+    list.forEach(r => {
+      if (r.note === "系統虛擬卡" || r.audit === "x") return;
+
+      if (r.type === "上班") {
+        openIn = r;
+      } else if (r.type === "下班") {
+        if (openIn) {
+          const diffHours = (new Date(r.date) - new Date(openIn.date)) / 3600000;
+          if (diffHours > 0 && diffHours <= OVERNIGHT_MAX_HOURS) {
+            r.workDate = openIn.workDate;
+          }
+        }
+        openIn = null;
+      }
+    });
+  });
 }
 
 /**
@@ -560,7 +605,7 @@ function getAttendanceDetails(monthParam, userIdParam) {
   const dailyRecords = {};
   
   records.forEach(r => {
-    const dateKey = formatDate(r.date);
+    const dateKey = r.workDate || formatDate(r.date);
     const userId = r.userId || 'unknown';
     const userName = r.name || '未知員工';
     const key = `${userId}_${dateKey}`;
@@ -729,7 +774,7 @@ function getReviewRequest() {
 /**
  * 更新審核狀態（含 LINE 通知）
  */
-function updateReviewStatus(rowNumber, status, note) {
+function updateReviewStatus(rowNumber, status, note, reviewerName) {
   try {
     Logger.log('═══════════════════════════════════════');
     Logger.log('📋 開始審核補打卡');
@@ -755,8 +800,18 @@ function updateReviewStatus(rowNumber, status, note) {
     
     Logger.log('✅ 管理員審核欄位: 第 ' + reviewStatusCol + ' 欄');
     
+    if (rowNumber < 2 || rowNumber > sheet.getLastRow()) {
+      return { ok: false, msg: "找不到該筆補打卡申請" };
+    }
+    
     // 取得該行的完整記錄
     const record = sheet.getRange(rowNumber, 1, 1, sheet.getLastColumn()).getValues()[0];
+    
+    // 只能審核「補打卡」且尚未審核的紀錄，避免改到一般打卡或重複審核
+    const remarkCol = headers.indexOf('備註');
+    if (record[remarkCol] !== "補打卡" || record[reviewStatusCol - 1] !== "?") {
+      return { ok: false, msg: "此筆申請已審核過或不是補打卡申請" };
+    }
     Logger.log('📄 打卡記錄: ' + JSON.stringify(record));
     
     // ✅ 根據標題列動態取得欄位索引
@@ -802,7 +857,7 @@ function updateReviewStatus(rowNumber, status, note) {
     
     // ✅ 發送 LINE 通知
     const isApproved = (status === "v");
-    const reviewer = "系統管理員";
+    const reviewer = reviewerName || "系統管理員";
     
     Logger.log('');
     Logger.log('📤 準備發送 LINE 通知...');
@@ -925,6 +980,7 @@ function formatDateTime(date) {
  */
 function formatDate(date) {
   if (!date) return '';
+  if (typeof date === 'string') return date;
   try {
     return Utilities.formatDate(date, Session.getScriptTimeZone(), 'yyyy-MM-dd');
   } catch (e) {

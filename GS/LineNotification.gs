@@ -1283,6 +1283,18 @@ function isWeekday(date) {
 }
 
 /**
+ * 取得某個工作日每位員工有打的卡別（依 workDate，跨日下班卡算在上班那天）
+ * @return {Object} { userId: Set<'上班'|'下班'> }
+ */
+function getPunchTypesByUserForDate_(dateStr) {
+  const byUser = {};
+  getAttendanceRecords(dateStr.substring(0, 7))
+    .filter(r => r.workDate === dateStr && r.note !== "系統虛擬卡" && r.audit !== "x")
+    .forEach(r => (byUser[r.userId] = byUser[r.userId] || new Set()).add(r.type));
+  return byUser;
+}
+
+/**
  * 每日早上檢查昨天忘記下班打卡（只檢查平日）
  * 設定觸發器：每天早上 9:00 執行
  */
@@ -1307,8 +1319,8 @@ function checkForgotPunchDaily() {
   }
   
   const employees = employeeSheet.getDataRange().getValues();
-  const attendances = attendanceSheet.getDataRange().getValues();
-  const headers = attendances[0];
+  const punchTypes = getPunchTypesByUserForDate_(dateStr);
+  const leaveDates = getApprovedLeaveDatesByUser_();
   
   Logger.log(`📅 開始檢查 ${dateStr} (平日) 的下班打卡`);
   
@@ -1320,19 +1332,12 @@ function checkForgotPunchDaily() {
     
     if (status !== '啟用') continue;
     
-    // 檢查昨天的打卡記錄
-    let hasPunchOut = false;
+    const types = punchTypes[userId];
+    // 整天請假且沒打卡就不提醒
+    if (!types && leaveDates[userId] && leaveDates[userId].has(dateStr)) continue;
     
-    for (let j = 1; j < attendances.length; j++) {
-      const recordDate = formatDate(attendances[j][0]);
-      const recordUserId = attendances[j][1];
-      const recordType = attendances[j][4]; // 打卡類別
-      
-      if (recordUserId === userId && recordDate === dateStr && recordType === '下班') {
-        hasPunchOut = true;
-        break;
-      }
-    }
+    // 檢查昨天的打卡記錄（跨日下班卡已歸到昨天）
+    const hasPunchOut = !!types && types.has('下班');
     
     // 發送通知
     if (!hasPunchOut) {
@@ -1373,7 +1378,8 @@ function checkForgotPunchInMorning() {
   }
   
   const employees = employeeSheet.getDataRange().getValues();
-  const attendances = attendanceSheet.getDataRange().getValues();
+  const punchTypes = getPunchTypesByUserForDate_(dateStr);
+  const leaveDates = getApprovedLeaveDatesByUser_();
   
   Logger.log(`📅 開始檢查 ${dateStr} (平日) 的上班打卡`);
   
@@ -1384,18 +1390,10 @@ function checkForgotPunchInMorning() {
     
     if (status !== '啟用') continue;
     
-    let hasPunchIn = false;
+    const types = punchTypes[userId];
+    if (!types && leaveDates[userId] && leaveDates[userId].has(dateStr)) continue;
     
-    for (let j = 1; j < attendances.length; j++) {
-      const recordDate = formatDate(attendances[j][0]);
-      const recordUserId = attendances[j][1];
-      const recordType = attendances[j][4];
-      
-      if (recordUserId === userId && recordDate === dateStr && recordType === '上班') {
-        hasPunchIn = true;
-        break;
-      }
-    }
+    const hasPunchIn = !!types && types.has('上班');
     
     if (!hasPunchIn) {
       try {

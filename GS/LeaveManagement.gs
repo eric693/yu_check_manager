@@ -176,6 +176,17 @@ function submitLeaveRequest(sessionToken, leaveType, startDate, endDate, days, r
   const balanceResult = getLeaveBalance(sessionToken);
   if (!balanceResult.ok) return balanceResult;
   
+  // 天數必須是正數，且不超過起訖日的日曆天數（避免負數天數在核准時反而加回額度）
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  if (!(days > 0) || isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) {
+    return { ok: false, code: 'ERR_INVALID_INPUT' };
+  }
+  const spanDays = Math.round((end - start) / 86400000) + 1;
+  if (days > spanDays) {
+    return { ok: false, code: 'ERR_INVALID_INPUT' };
+  }
+  
   const balance = balanceResult.balance;
   const currentBalance = balance[leaveType];
   
@@ -346,6 +357,11 @@ function reviewLeaveRequest(sessionToken, rowNumber, reviewAction, comment) {
   const days = record[7];                // 天數
   const currentYear = new Date().getFullYear();
   
+  // 已審核過的申請不能再審，否則重複核准會重複扣假
+  if (record[9] !== 'PENDING') {
+    return { ok: false, code: 'ERR_ALREADY_REVIEWED', msg: '此申請已審核過' };
+  }
+  
   // 👉 格式化日期用於通知
   const formattedStartDate = formatDate(startDate);
   const formattedEndDate = formatDate(endDate);
@@ -419,6 +435,32 @@ function reviewLeaveRequest(sessionToken, rowNumber, reviewAction, comment) {
   };
 }
 
+
+/**
+ * 取得已核准請假涵蓋的日期
+ * @return {Object} { userId: Set<'yyyy-MM-dd'> }
+ */
+function getApprovedLeaveDatesByUser_() {
+  const result = {};
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_LEAVE_RECORDS);
+  if (!sheet) return result;
+  
+  const values = sheet.getDataRange().getValues();
+  for (let i = 1; i < values.length; i++) {
+    const userId = values[i][1];
+    const status = values[i][9];
+    const start = new Date(values[i][5]);
+    const end = new Date(values[i][6]);
+    if (status !== 'APPROVED' || isNaN(start.getTime()) || isNaN(end.getTime())) continue;
+    
+    const dates = result[userId] = result[userId] || new Set();
+    // 最多展開一年，避免資料錯誤造成無限迴圈
+    for (let d = new Date(start), n = 0; d <= end && n < 366; d.setDate(d.getDate() + 1), n++) {
+      dates.add(Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd'));
+    }
+  }
+  return result;
+}
 
 /**
  * 翻譯假別代碼為中文名稱

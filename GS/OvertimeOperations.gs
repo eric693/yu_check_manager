@@ -43,6 +43,15 @@ function submitOvertimeRequest(sessionToken, overtimeDate, startTime, endTime, h
   // 組合完整的日期時間格式
   const startDateTime = new Date(`${overtimeDate}T${startTime}:00`);
   const endDateTime = new Date(`${overtimeDate}T${endTime}:00`);
+  if (isNaN(startDateTime.getTime()) || isNaN(endDateTime.getTime())) {
+    return { ok: false, code: "ERR_INVALID_INPUT" };
+  }
+  // 跨日加班（例如 22:00-02:00）結束時間算到隔天
+  if (endDateTime <= startDateTime) {
+    endDateTime.setDate(endDateTime.getDate() + 1);
+  }
+  // 時數以伺服器依起訖時間計算為準，不採用前端傳來的數字
+  hours = Math.round((endDateTime - startDateTime) / 360000) / 10;
   
   Logger.log(`📝 提交加班: ${user.name}, 日期=${overtimeDate}, 時數=${hours}`);
   
@@ -195,6 +204,12 @@ function reviewOvertimeRequest(sessionToken, rowNumber, action, comment) {
   try {
     // 👉 取得加班申請的完整資訊（用於通知）
     const record = sheet.getRange(rowNumber, 1, 1, 14).getValues()[0];
+    
+    // 已審核過的申請不能再審
+    if (String(record[9]).trim().toLowerCase() !== "pending") {
+      return { ok: false, code: "ERR_ALREADY_REVIEWED", msg: "此申請已審核過" };
+    }
+    
     const requestId = record[0];       // 申請ID
     const employeeId = record[1];      // 員工ID
     const employeeName = record[2];    // 員工姓名
@@ -260,15 +275,6 @@ function reviewOvertimeRequest(sessionToken, rowNumber, action, comment) {
       msg: `審核失敗: ${error.message}` 
     };
   }
-}
-
-/**
- * 格式化日期
- */
-function formatDate(date) {
-  if (!date) return "";
-  if (typeof date === "string") return date;
-  return Utilities.formatDate(date, "Asia/Taipei", "yyyy-MM-dd");
 }
 
 // ==================== Handlers ====================

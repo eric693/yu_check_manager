@@ -67,6 +67,31 @@ function handleExchangeToken(otoken) {
     : { ok:false, code:"ERR_INVALID_TOKEN" };
 }
 
+// ==================== 權限檢查 ====================
+
+/**
+ * 需要有效 session，失敗時回傳可直接 return 給前端的錯誤物件
+ */
+function requireSession_(token) {
+  const session = checkSession_(token);
+  if (!session.ok) {
+    return { ok: false, code: session.code || "ERR_SESSION_INVALID", msg: "未授權或 session 已過期" };
+  }
+  return session;
+}
+
+/**
+ * 需要管理員身份
+ */
+function requireAdmin_(token) {
+  const session = requireSession_(token);
+  if (!session.ok) return session;
+  if (!isAdmin(session.user)) {
+    return { ok: false, code: "ERR_NO_PERMISSION", msg: "權限不足，僅限管理員" };
+  }
+  return session;
+}
+
 // ==================== 打卡功能相關 ====================
 
 function handlePunch(params) {
@@ -83,16 +108,22 @@ function handleAdjustPunch(params) {
 // ==================== 出勤記錄相關 ====================
 
 function handleGetAbnormalRecords(params) {
-  const { month, userId } = params;
+  const session = requireSession_(params.token);
+  if (!session.ok) return session;
+  const { month } = params;
   if (!month) return { ok: false, code: "ERR_MISSING_MONTH" };
+  const userId = isAdmin(session.user) ? params.userId : session.user.userId;
   const records = getAttendanceRecords(month, userId);
   const abnormalResults = checkAttendanceAbnormal(records);
   return { ok: true, records: abnormalResults };
 }
 
 function handleGetAttendanceDetails(params) {
-  const { month, userId } = params;
+  const session = requireSession_(params.token);
+  if (!session.ok) return session;
+  const { month } = params;
   if (!month) return { ok: false, code: "ERR_MISSING_MONTH" };
+  const userId = isAdmin(session.user) ? params.userId : session.user.userId;
   
   const records = getAttendanceRecords(month, userId);
   const results = checkAttendance(records);  
@@ -103,6 +134,8 @@ function handleGetAttendanceDetails(params) {
 // ==================== 地點管理相關 ====================
 
 function handleAddLocation(params) {
+  const session = requireAdmin_(params.token);
+  if (!session.ok) return session;
   const { name, lat, lng } = params;
   return addLocation(name, lat, lng);
 }
@@ -117,108 +150,46 @@ function handleGetLocations() {
 
 // ==================== 員工管理相關 ====================
 
-function handleGetAllUsers() {
+function handleGetAllUsers(params) {
+  const session = requireAdmin_(params.token);
+  if (!session.ok) return session;
   return getAllUsers();
 }
 
 // ==================== 審核功能相關 ====================
 
-function handleGetReviewRequest() {
+function handleGetReviewRequest(params) {
+  const session = requireAdmin_(params.token);
+  if (!session.ok) return session;
   return getReviewRequest();
 }
 
 function handleApproveReview(params) {
-  const recordId = params.id;
+  const session = requireAdmin_(params.token);
+  if (!session.ok) return session;
+  const recordId = parseInt(params.id, 10);
   if (!recordId) {
     return { ok: false, msg: "缺少審核 ID" };
   }
-  return updateReviewStatus(recordId, "v", "核准");
+  return updateReviewStatus(recordId, "v", "核准", session.user.name);
 }
 
 function handleRejectReview(params) {
-  const recordId = params.id;
+  const session = requireAdmin_(params.token);
+  if (!session.ok) return session;
+  const recordId = parseInt(params.id, 10);
   if (!recordId) {
     return { ok: false, msg: "缺少審核 ID" };
   }
-  return updateReviewStatus(recordId, "x", "拒絕");
-}
-
-// ==================== 加班功能相關 ====================
-
-function handleSubmitOvertime(params) {
-  const { token, overtimeDate, startTime, endTime, hours, reason } = params;
-  Logger.log(`收到加班申請: 日期=${overtimeDate}, 開始=${startTime}, 結束=${endTime}, 時數=${hours}`);
-  return submitOvertimeRequest(
-    token, 
-    overtimeDate, 
-    startTime, 
-    endTime, 
-    parseFloat(hours), 
-    reason
-  );
-}
-
-function handleGetEmployeeOvertime(params) {
-  Logger.log(`查詢員工加班記錄`);
-  return getEmployeeOvertimeRequests(params.token);
-}
-
-function handleGetPendingOvertime(params) {
-  Logger.log(`查詢待審核加班申請`);
-  return getPendingOvertimeRequests(params.token);
-}
-
-function handleReviewOvertime(params) {
-  const { token, rowNumber, reviewAction, comment } = params;
-  
-  Logger.log(`handleReviewOvertime 收到參數:`);
-  Logger.log(`   - rowNumber: ${rowNumber}`);
-  Logger.log(`   - reviewAction: "${reviewAction}"`);
-  Logger.log(`   - comment: "${comment}"`);
-  
-  return reviewOvertimeRequest(
-    token, 
-    parseInt(rowNumber), 
-    reviewAction,
-    comment || ""
-  );
-}
-
-// ==================== 請假功能相關 ====================
-
-function handleGetLeaveBalance(params) {
-  return getLeaveBalance(params.token);
-}
-
-function handleSubmitLeave(params) {
-  const { token, leaveType, startDate, endDate, days, reason } = params;
-  return submitLeaveRequest(token, leaveType, startDate, endDate, parseFloat(days), reason);
-}
-
-function handleGetEmployeeLeaveRecords(params) {
-  return getEmployeeLeaveRecords(params.token);
-}
-
-function handleGetPendingLeaveRequests(params) {
-  return getPendingLeaveRequests(params.token);
-}
-
-function handleReviewLeave(params) {
-  const { token, rowNumber, reviewAction, comment } = params;
-  return reviewLeaveRequest(token, parseInt(rowNumber), reviewAction, comment || "");
-}
-
-function handleInitializeEmployeeLeave(params) {
-  return initializeEmployeeLeave(params.token);
+  return updateReviewStatus(recordId, "x", "拒絕", session.user.name);
 }
 
 // ==================== 排班功能相關 ====================
 
 function handleAddShift(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權或 session 已過期" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     Logger.log('📝 收到新增排班請求');
     
@@ -253,9 +224,8 @@ function handleAddShift(params) {
 
 function handleBatchAddShifts(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權或 session 已過期" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     Logger.log('📦 收到批量新增排班請求');
     
@@ -307,9 +277,8 @@ function handleBatchAddShifts(params) {
 
 function handleUpdateShift(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權或 session 已過期" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     if (!params.shiftId) {
       return { ok: false, msg: "缺少 shiftId 參數" };
@@ -341,9 +310,8 @@ function handleUpdateShift(params) {
 
 function handleDeleteShift(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權或 session 已過期" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     if (!params.shiftId) {
       return { ok: false, msg: "缺少 shiftId 參數" };
@@ -536,11 +504,11 @@ function handleSetEmployeeSalaryTW(params) {
       return { ok: false, msg: "缺少認證 token" };
     }
     
-    const sessionResult = checkSession_(params.token);
+    const sessionResult = requireAdmin_(params.token);
     
     if (!sessionResult.ok) {
-      Logger.log('❌ Session 驗證失敗');
-      return { ok: false, msg: "未授權或 session 已過期" };
+      Logger.log('❌ 權限驗證失敗');
+      return sessionResult;
     }
     
     Logger.log('✅ Session 驗證成功');
@@ -919,104 +887,6 @@ function testDiagnoseSalaryParams() {
 }
 
 /**
- * 🔍 檢查 salaryData 物件是否正確組裝
- */
-function testCheckSalaryDataObject() {
-  Logger.log('═══════════════════════════════════════');
-  Logger.log('🔍 檢查 salaryData 物件組裝');
-  Logger.log('═══════════════════════════════════════');
-  Logger.log('');
-  
-  const params = {
-    employeeId: 'TEST123',
-    employeeName: '測試員工',
-    baseSalary: '60000',
-    positionAllowance: '10',
-    mealAllowance: '10',
-    otherAllowances: '47',
-    dormitoryFee: '67',
-    otherDeductions: '90'
-  };
-  
-  const safeString = (value) => {
-    if (value === null || value === undefined) return '';
-    return String(value).trim();
-  };
-  
-  const safeNumber = (value) => {
-    if (value === null || value === undefined) return 0;
-    const num = parseFloat(value);
-    return isNaN(num) ? 0 : num;
-  };
-  
-  const salaryData = {
-    employeeId: safeString(params.employeeId),
-    employeeName: safeString(params.employeeName),
-    baseSalary: safeNumber(params.baseSalary),
-    positionAllowance: safeNumber(params.positionAllowance),
-    mealAllowance: safeNumber(params.mealAllowance),
-    otherAllowances: safeNumber(params.otherAllowances),
-    dormitoryFee: safeNumber(params.dormitoryFee),
-    otherDeductions: safeNumber(params.otherDeductions)
-  };
-  
-  Logger.log('📊 salaryData 物件內容:');
-  Logger.log('   employeeId: ' + salaryData.employeeId);
-  Logger.log('   employeeName: ' + salaryData.employeeName);
-  Logger.log('   baseSalary: ' + salaryData.baseSalary + ' (型別: ' + typeof salaryData.baseSalary + ')');
-  Logger.log('   positionAllowance: ' + salaryData.positionAllowance + ' ⭐ (型別: ' + typeof salaryData.positionAllowance + ')');
-  Logger.log('   mealAllowance: ' + salaryData.mealAllowance + ' ⭐ (型別: ' + typeof salaryData.mealAllowance + ')');
-  Logger.log('   otherAllowances: ' + salaryData.otherAllowances + ' ⭐ (型別: ' + typeof salaryData.otherAllowances + ')');
-  Logger.log('   dormitoryFee: ' + salaryData.dormitoryFee + ' ⭐ (型別: ' + typeof salaryData.dormitoryFee + ')');
-  Logger.log('   otherDeductions: ' + salaryData.otherDeductions + ' ⭐ (型別: ' + typeof salaryData.otherDeductions + ')');
-  Logger.log('');
-  
-  if (salaryData.positionAllowance === 10 && 
-      salaryData.mealAllowance === 10 && 
-      salaryData.otherAllowances === 47) {
-    Logger.log('✅✅✅ salaryData 物件組裝正確！');
-  } else {
-    Logger.log('❌ salaryData 物件組裝有問題');
-  }
-  
-  Logger.log('═══════════════════════════════════════');
-}
-
-/**
- * 📋 檢查 Sheet 欄位結構
- */
-function testCheckSheetStructure() {
-  Logger.log('═══════════════════════════════════════');
-  Logger.log('📋 檢查 Sheet 欄位結構');
-  Logger.log('═══════════════════════════════════════');
-  Logger.log('');
-  
-  const sheet = getEmployeeSalarySheet();
-  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-  
-  Logger.log('📊 Sheet 欄位總數: ' + headers.length);
-  Logger.log('');
-  Logger.log('📋 完整欄位列表:');
-  
-  headers.forEach((header, index) => {
-    const column = String.fromCharCode(65 + index);
-    Logger.log(`   ${column} (${index + 1}): ${header}`);
-  });
-  
-  Logger.log('');
-  Logger.log('🔍 關鍵欄位檢查:');
-  Logger.log('   G 欄 (7):  ' + headers[6] + (headers[6] === '職務加給' ? ' ✅' : ' ❌'));
-  Logger.log('   H 欄 (8):  ' + headers[7] + (headers[7] === '伙食費' ? ' ✅' : ' ❌'));
-  Logger.log('   I 欄 (9):  ' + headers[8] + (headers[8] === '交通補助' ? ' ✅' : ' ❌'));
-  Logger.log('   L 欄 (12): ' + headers[11] + (headers[11] === '其他津貼' ? ' ✅' : ' ❌'));
-  Logger.log('   M 欄 (13): ' + headers[12] + (headers[12] === '銀行代碼' ? ' ✅' : ' ❌'));
-  Logger.log('   N 欄 (14): ' + headers[13] + (headers[13] === '銀行帳號' ? ' ✅' : ' ❌'));
-  Logger.log('   X 欄 (24): ' + headers[23] + (headers[23] === '宿舍費用' ? ' ✅' : ' ❌'));
-  Logger.log('   Z 欄 (26): ' + headers[25] + (headers[25] === '其他扣款' ? ' ✅' : ' ❌'));
-  
-  Logger.log('═══════════════════════════════════════');
-}
-/**
  * 📋 檢查 Sheet 欄位結構
  */
 function testCheckSheetStructure() {
@@ -1055,8 +925,10 @@ function testCheckSheetStructure() {
  */
 function handleGetEmployeeSalaryTW(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權" };
+    const session = requireSession_(params.token);
+    if (!session.ok) return session;
+    if (!isAdmin(session.user) && params.employeeId !== session.user.userId) {
+      return { ok: false, code: "ERR_NO_PERMISSION", msg: "權限不足" };
     }
     
     if (!params.employeeId) {
@@ -1353,9 +1225,8 @@ function manualTestGetMySalary() {
  */
 function handleCalculateMonthlySalary(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權或 session 已過期" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     if (!params.employeeId) {
       return { ok: false, msg: "缺少員工ID" };
@@ -1386,9 +1257,8 @@ function handleCalculateMonthlySalary(params) {
  */
 function handleSaveMonthlySalary(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權或 session 已過期" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     Logger.log('💾 儲存月薪資單');
     
@@ -1445,9 +1315,8 @@ function handleSaveMonthlySalary(params) {
  */
 function handleGetAllMonthlySalary(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     const result = getAllMonthlySalary(params.yearMonth);
     return { ok: result.success, data: result.data, msg: result.message };
@@ -1522,9 +1391,8 @@ function testHandleGetMySalary() {
  */
 function handleSetDailyEmployee(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權或 session 已過期" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     const employeeData = {
       employeeId: params.employeeId,
@@ -1571,8 +1439,10 @@ function handleSetDailyEmployee(params) {
  */
 function handleGetDailyEmployee(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權" };
+    const session = requireSession_(params.token);
+    if (!session.ok) return session;
+    if (!isAdmin(session.user) && params.employeeId !== session.user.userId) {
+      return { ok: false, code: "ERR_NO_PERMISSION", msg: "權限不足" };
     }
     
     if (!params.employeeId) {
@@ -1590,9 +1460,8 @@ function handleGetDailyEmployee(params) {
 
 function handleCalculateDailySalary(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權或 session 已過期" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     if (!params.employeeId || !params.yearMonth) {
       return { ok: false, msg: "缺少必要參數" };
@@ -1640,83 +1509,12 @@ function handleCalculateDailySalary(params) {
 }
 
 /**
- * ✅ 處理設定日薪員工（保持不變）
- */
-function handleSetDailyEmployee(params) {
-  try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權或 session 已過期" };
-    }
-    
-    const employeeData = {
-      employeeId: params.employeeId,
-      employeeName: params.employeeName,
-      bloodType: params.bloodType,
-      phone: params.phone,
-      birthDate: params.birthDate,
-      emergencyContact: params.emergencyContact,
-      emergencyPhone: params.emergencyPhone,
-      address: params.address,
-      dailySalary: parseFloat(params.dailySalary) || 0,
-      overtimeHourlyRate: parseFloat(params.overtimeHourlyRate) || 0,
-      mealAllowancePerDay: parseFloat(params.mealAllowancePerDay) || 0,
-      drivingAllowance: parseFloat(params.drivingAllowance) || 0,
-      positionAllowance: parseFloat(params.positionAllowance) || 0,
-      housingAllowance: parseFloat(params.housingAllowance) || 0,
-      laborFee: parseFloat(params.laborFee) || 0,
-      healthFee: parseFloat(params.healthFee) || 0,
-      dependentHealthFee: parseFloat(params.dependentHealthFee) || 0,
-      bankCode: params.bankCode,
-      bankAccount: params.bankAccount,
-      note: params.note
-    };
-    
-    if (!employeeData.employeeId || !employeeData.employeeName) {
-      return { ok: false, msg: "必填欄位不完整" };
-    }
-    
-    const result = setDailyEmployee(employeeData);
-    return { 
-      ok: result.success, 
-      msg: result.message,
-      data: result 
-    };
-    
-  } catch (error) {
-    Logger.log('❌ handleSetDailyEmployee 錯誤: ' + error);
-    return { ok: false, msg: error.message };
-  }
-}
-
-/**
- * ✅ 處理取得日薪員工資料（保持不變）
- */
-function handleGetDailyEmployee(params) {
-  try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權" };
-    }
-    
-    if (!params.employeeId) {
-      return { ok: false, msg: "缺少員工ID" };
-    }
-    
-    const result = getDailyEmployee(params.employeeId);
-    return { ok: result.success, data: result.data, msg: result.message };
-    
-  } catch (error) {
-    return { ok: false, msg: error.message };
-  }
-}
-
-/**
  * ✅ 處理儲存日薪記錄（保持不變）
  */
 function handleSaveDailySalaryRecord(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權或 session 已過期" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     let salaryData;
     if (params.data) {
@@ -1751,9 +1549,8 @@ function handleSaveDailySalaryRecord(params) {
  */
 function handleGetAllDailyEmployees(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     const result = getAllDailyEmployees();
     return { ok: result.success, data: result.data, total: result.total, msg: result.message };
@@ -1768,9 +1565,8 @@ function handleGetAllDailyEmployees(params) {
  */
 function handleGetDailySalaryRecords(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     const result = getDailySalaryRecords(params.yearMonth);
     return { ok: result.success, data: result.data, total: result.total, msg: result.message };
@@ -1786,9 +1582,8 @@ function handleGetDailySalaryRecords(params) {
  */
 function handleAddWiFi(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     const wifiData = {
       ssid: params.ssid,
@@ -1845,9 +1640,8 @@ function handleValidateWiFi(params) {
  */
 function handleDisableWiFi(params) {
   try {
-    if (!params.token || !validateSession(params.token)) {
-      return { ok: false, msg: "未授權" };
-    }
+    const session = requireAdmin_(params.token);
+    if (!session.ok) return session;
     
     const result = disableWiFiConfig(params.ssid);
     return { ok: result.success, msg: result.message };

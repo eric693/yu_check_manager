@@ -25,6 +25,15 @@ async function loadTranslations(lang) {
 }
 
 // 翻譯函式
+/**
+ * 跳脫使用者輸入的文字，避免插入 innerHTML 時被當成 HTML 執行
+ */
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[ch]);
+}
+
 function t(code, params = {}) {
     let text = translations[code] || code;
     
@@ -138,6 +147,40 @@ async function callApifetch(action, loadingId = "loading") {
  * 管理員匯出所有員工的出勤報表
  * @param {string} monthKey - 月份，格式: "YYYY-MM"
  */
+/**
+ * 顯示打卡時間，跨日的下班卡標示 (+1)
+ */
+function formatPunchTime(r) {
+    return r.nextDay ? `${r.time} (+1)` : r.time;
+}
+
+/**
+ * 依時間順序把上班/下班配對，回傳總工時與各時段（支援一天多段班、跨日班）
+ */
+function summarizePunches(records) {
+    let openIn = null;
+    let totalMs = 0;
+    const segments = [];
+
+    records.forEach(r => {
+        if (r.type === '上班') {
+            openIn = r;
+        } else if (r.type === '下班' && openIn) {
+            const diffMs = new Date(r.datetime) - new Date(openIn.datetime);
+            if (diffMs > 0) {
+                totalMs += diffMs;
+                segments.push(`${formatPunchTime(openIn)}-${formatPunchTime(r)}`);
+            }
+            openIn = null;
+        }
+    });
+
+    return {
+        workHours: totalMs > 0 ? (totalMs / (1000 * 60 * 60)).toFixed(2) : '-',
+        segments: segments.join(', ')
+    };
+}
+
 async function exportAllEmployeesReport(monthKey) {
     const exportBtn = document.getElementById('admin-export-all-btn');
     const loadingText = t('EXPORT_LOADING') || '正在準備報表...';
@@ -177,22 +220,10 @@ async function exportAllEmployeesReport(monthKey) {
             
             // 找出上班和下班的記錄
             const punchIn = record.record ? record.record.find(r => r.type === '上班') : null;
-            const punchOut = record.record ? record.record.find(r => r.type === '下班') : null;
+            const punchOut = record.record ? [...record.record].reverse().find(r => r.type === '下班') : null;
             
-            // 計算工時
-            let workHours = '-';
-            if (punchIn && punchOut) {
-                try {
-                    const inTime = new Date(`${record.date} ${punchIn.time}`);
-                    const outTime = new Date(`${record.date} ${punchOut.time}`);
-                    const diffMs = outTime - inTime;
-                    const diffHours = (diffMs / (1000 * 60 * 60)).toFixed(2);
-                    workHours = diffHours > 0 ? diffHours : '-';
-                } catch (e) {
-                    console.error('計算工時失敗:', e);
-                    workHours = '-';
-                }
-            }
+            // 計算工時（多段班加總，跨日班用完整時間戳計算）
+            const { workHours, segments } = summarizePunches(record.record || []);
             
             const statusText = t(record.reason) || record.reason;
             
@@ -207,9 +238,10 @@ async function exportAllEmployeesReport(monthKey) {
                 '日期': record.date,
                 '上班時間': punchIn?.time || '-',
                 '上班地點': punchIn?.location || '-',
-                '下班時間': punchOut?.time || '-',
+                '下班時間': punchOut ? formatPunchTime(punchOut) : '-',
                 '下班地點': punchOut?.location || '-',
                 '工作時數': workHours,
+                '打卡時段': segments || '-',
                 '狀態': statusText,
                 '備註': notes || '-'
             });
@@ -227,9 +259,10 @@ async function exportAllEmployeesReport(monthKey) {
                 { wch: 12 },  // 日期
                 { wch: 10 },  // 上班時間
                 { wch: 20 },  // 上班地點
-                { wch: 10 },  // 下班時間
+                { wch: 14 },  // 下班時間
                 { wch: 20 },  // 下班地點
                 { wch: 10 },  // 工作時數
+                { wch: 30 },  // 打卡時段
                 { wch: 15 },  // 狀態
                 { wch: 30 }   // 備註
             ];
@@ -297,22 +330,10 @@ async function exportAttendanceReport(date) {
         res.records.forEach(record => {
             // 找出上班和下班的記錄
             const punchIn = record.record.find(r => r.type === '上班');
-            const punchOut = record.record.find(r => r.type === '下班');
+            const punchOut = [...record.record].reverse().find(r => r.type === '下班');
             
-            // 計算工時
-            let workHours = '-';
-            if (punchIn && punchOut) {
-                try {
-                    const inTime = new Date(`${record.date} ${punchIn.time}`);
-                    const outTime = new Date(`${record.date} ${punchOut.time}`);
-                    const diffMs = outTime - inTime;
-                    const diffHours = (diffMs / (1000 * 60 * 60)).toFixed(2);
-                    workHours = diffHours > 0 ? diffHours : '-';
-                } catch (e) {
-                    console.error('計算工時失敗:', e);
-                    workHours = '-';
-                }
-            }
+            // 計算工時（多段班加總，跨日班用完整時間戳計算）
+            const { workHours, segments } = summarizePunches(record.record || []);
             
             // 翻譯狀態
             const statusText = t(record.reason) || record.reason;
@@ -327,9 +348,10 @@ async function exportAttendanceReport(date) {
                 '日期': record.date,
                 '上班時間': punchIn?.time || '-',
                 '上班地點': punchIn?.location || '-',
-                '下班時間': punchOut?.time || '-',
+                '下班時間': punchOut ? formatPunchTime(punchOut) : '-',
                 '下班地點': punchOut?.location || '-',
                 '工作時數': workHours,
+                '打卡時段': segments || '-',
                 '狀態': statusText,
                 '備註': notes || '-'
             });
@@ -343,9 +365,10 @@ async function exportAttendanceReport(date) {
             { wch: 12 },  // 日期
             { wch: 10 },  // 上班時間
             { wch: 20 },  // 上班地點
-            { wch: 10 },  // 下班時間
+            { wch: 14 },  // 下班時間
             { wch: 20 },  // 下班地點
             { wch: 10 },  // 工作時數
+            { wch: 30 },  // 打卡時段
             { wch: 15 },  // 狀態
             { wch: 30 }   // 備註
         ];
@@ -1037,9 +1060,9 @@ async function renderDailyRecords(dateKey) {
                 const recordHtml = recordData.record.map(r => {
                     const typeKey = r.type === '上班' ? 'PUNCH_IN' : 'PUNCH_OUT';
                     return `
-                        <p class="font-medium text-gray-800 dark:text-white">${r.time} - ${t(typeKey)}</p>
-                        <p class="text-sm text-gray-500 dark:text-gray-400">${r.location}</p>
-                        <p data-i18n="RECORD_NOTE_PREFIX" class="text-sm text-gray-500 dark:text-gray-400">備註：${r.note}</p>
+                        <p class="font-medium text-gray-800 dark:text-white">${formatPunchTime(r)} - ${t(typeKey)}</p>
+                        <p class="text-sm text-gray-500 dark:text-gray-400">${escapeHtml(r.location)}</p>
+                        <p data-i18n="RECORD_NOTE_PREFIX" class="text-sm text-gray-500 dark:text-gray-400">備註：${escapeHtml(r.note)}</p>
                     `;
                 }).join("");
                 
@@ -1152,7 +1175,7 @@ document.addEventListener('DOMContentLoaded', async () => {
              <div class="flex flex-col space-y-1">
 
                         <div class="flex items-center justify-between w-full">
-                            <p class="text-sm font-semibold text-gray-800 dark:text-white">${req.name} - ${req.remark}</p>
+                            <p class="text-sm font-semibold text-gray-800 dark:text-white">${escapeHtml(req.name)} - ${escapeHtml(req.remark)}</p>
                             <span class="text-xs text-gray-500 dark:text-gray-400">${req.applicationPeriod}</span>
                         </div>
                     </div>
@@ -1255,7 +1278,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         fillOpacity: 0.2,
                         radius: punchInRadius
                     });
-                    locationCircle.bindPopup(`<b>${loc.name}</b><br>可打卡範圍：${punchInRadius}公尺`);
+                    locationCircle.bindPopup(`<b>${escapeHtml(loc.name)}</b><br>可打卡範圍：${punchInRadius}公尺`);
                     locationCircles.addLayer(locationCircle);
                 });
                 
@@ -1677,7 +1700,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (type === '上班') {
             try {
                 const userId = localStorage.getItem('sessionUserId');
-                const today = new Date().toISOString().split('T')[0];
+                const now = new Date();
+                const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
                 
                 // 呼叫排班 API
                 const shiftRes = await callApifetch(`getEmployeeShiftForDate&employeeId=${userId}&date=${today}`);

@@ -216,7 +216,7 @@ function renderLeaveRecords(records) {
             </div>
             ${record.reason ? `
                 <p class="text-sm text-gray-600 dark:text-gray-400 mt-2">
-                    <span data-i18n="LEAVE_REASON_LABEL">原因：</span>${record.reason}
+                    <span data-i18n="LEAVE_REASON_LABEL">原因：</span>${escapeHtml(record.reason)}
                 </p>
             ` : ''}
             ${record.reviewComment ? `
@@ -397,14 +397,14 @@ function renderPendingLeaveRequests(requests) {
                 <div class="flex items-center justify-between">
                     <div class="flex-1">
                         <p class="font-semibold text-gray-800 dark:text-white">
-                            ${req.employeeName} - <span data-i18n-key="${req.leaveType}">${t(req.leaveType)}</span>
+                            ${escapeHtml(req.employeeName)} - <span data-i18n-key="${req.leaveType}">${t(req.leaveType)}</span>
                         </p>
                         <p class="text-sm text-gray-600 dark:text-gray-400">
                             ${startDate} ~ ${endDate} (${req.days} ${t('DAYS')})
                         </p>
                         ${req.reason ? `
                             <p class="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                                <span data-i18n="LEAVE_REASON_LABEL">原因：</span>${req.reason}
+                                <span data-i18n="LEAVE_REASON_LABEL">原因：</span>${escapeHtml(req.reason)}
                             </p>
                         ` : ''}
                     </div>

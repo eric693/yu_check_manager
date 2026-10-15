@@ -65,13 +65,6 @@ function formatTimeOnly(timeValue) {
   return String(timeValue);
 }
 
-/**
- * ⭐ 格式化完整日期時間
- */
-function formatDateTime(date) {
-  return Utilities.formatDate(date, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
-}
-
 // ==================== 原有功能 ====================
 
 /**
@@ -579,55 +572,22 @@ function exportShifts(filters) {
 
 /**
  * 發送排班通知（透過LINE）
+ * 員工ID 就是 LINE userId，可直接推播
  */
 function sendShiftNotification(employeeId, shiftData) {
   try {
-    // 取得員工的LINE User ID
-    const userInfo = getUserInfoByEmployeeId(employeeId);
-    if (!userInfo || !userInfo.lineUserId) {
-      Logger.log('找不到員工的LINE ID');
-      return;
-    }
-    
     const message = `您好！您有新的排班通知：\n\n` +
                    `日期: ${shiftData.date}\n` +
                    `班別: ${shiftData.shiftType}\n` +
                    `上班時間: ${shiftData.startTime}\n` +
                    `下班時間: ${shiftData.endTime}\n` +
-                   `地點: ${shiftData.location}\n` +
+                   `地點: ${shiftData.location || ''}\n` +
                    `${shiftData.note ? '備註: ' + shiftData.note : ''}`;
     
-    sendLineMessage(userInfo.lineUserId, message);
+    sendLineNotification_(employeeId, { type: 'text', text: message.trim() });
     
   } catch (error) {
     Logger.log('發送排班通知錯誤: ' + error);
-  }
-}
-
-/**
- * 從員工ID取得使用者資訊
- */
-function getUserInfoByEmployeeId(employeeId) {
-  try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const userSheet = ss.getSheetByName('使用者資料');
-    if (!userSheet) return null;
-    
-    const data = userSheet.getDataRange().getValues();
-    for (let i = 1; i < data.length; i++) {
-      if (data[i][0] === employeeId) {
-        return {
-          lineUserId: data[i][1],
-          name: data[i][2],
-          email: data[i][3]
-        };
-      }
-    }
-    
-    return null;
-  } catch (error) {
-    Logger.log('取得使用者資訊錯誤: ' + error);
-    return null;
   }
 }
 

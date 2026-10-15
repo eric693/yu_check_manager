@@ -555,7 +555,7 @@ function displaySalaryCalculation(data, container) {
     container.innerHTML = `
         <div class="calculation-card">
             <h3 class="text-xl font-bold mb-4">
-                ${data.employeeName || '--'} - ${data.yearMonth || '--'} 薪資計算結果（完整版）
+                ${escapeHtml(data.employeeName || '--')} - ${escapeHtml(data.yearMonth || '--')} 薪資計算結果（完整版）
             </h3>
             
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
@@ -781,7 +781,7 @@ function createAllSalaryItem(salary) {
                 ${formatCurrency(salary['實發金額'])}
             </div>
             <div class="text-xs text-gray-400 mt-1">
-                ${getBankName(salary['銀行代碼'])} ${salary['銀行帳號'] || '--'}
+                ${getBankName(salary['銀行代碼'])} ${escapeHtml(salary['銀行帳號'] || '--')}
             </div>
         </div>
     `;

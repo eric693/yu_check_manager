@@ -6,18 +6,6 @@ function jsonp(e, obj) {
     .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
-// 距離計算公式
-function getDistanceMeters_(lat1, lng1, lat2, lng2) {
-  function toRad(deg) { return deg * Math.PI / 180; }
-  const R = 6371000; // 地球半徑 (公尺)
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a = Math.sin(dLat/2)**2 +
-            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-            Math.sin(dLng/2)**2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-}
-
 /**
  * 檢查員工每天的打卡異常狀態，並回傳格式化的異常列表
  * @param {Array} attendanceRows 打卡紀錄，每筆包含：
@@ -85,9 +73,14 @@ function checkAttendanceAbnormal(attendanceRows) {
   
   // ===== 步驟 3：檢查每一天的打卡狀態 =====
   if (targetUserId && targetMonth) {
+    const leaveDates = getApprovedLeaveDatesByUser_()[targetUserId] || new Set();
+    
     for (const date of allDatesInMonth) {
       const dayRecords = dailyRecords[targetUserId]?.[date] || [];
       const filteredRows = dayRecords.filter(r => r.note !== "系統虛擬卡");
+      
+      // 整天請假（已核准）且沒打卡，不算缺卡；有打卡則照常檢查（例如請半天）
+      if (filteredRows.length === 0 && leaveDates.has(date)) continue;
       
       const punchInRecords = filteredRows.filter(r => r.type === "上班");
       const punchOutRecords = filteredRows.filter(r => r.type === "下班");
@@ -204,6 +197,7 @@ function checkAttendance(attendanceRows) {
   
   // 輔助函式：從時間戳記中擷取 'YYYY-MM-DD'
   function getYmdFromRow(row) {
+    if (row.workDate) return row.workDate;
     if (row.date) {
       const d = new Date(row.date);
       return Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd');
@@ -245,8 +239,12 @@ function checkAttendance(attendanceRows) {
       // 過濾系統虛擬卡
       const filteredRows = rows.filter(r => r.note !== "系統虛擬卡");
 
-      const record = filteredRows.map(r => ({
+      const sortedRows = filteredRows.slice().sort((a, b) => new Date(a.date) - new Date(b.date));
+
+      const record = sortedRows.map(r => ({
         time: getHhMmFromRow(r),
+        datetime: new Date(r.date).toISOString(),
+        nextDay: Utilities.formatDate(new Date(r.date), 'Asia/Taipei', 'yyyy-MM-dd') !== date,
         type: r.type || '未知類型',
         note: r.note || "",
         audit: r.audit || "",
@@ -317,6 +315,7 @@ function checkAttendance(attendanceRows) {
 // 工具函式：將日期格式化 yyyy-mm-dd
 /** 取得 row 的 yyy-MM-dd（支援物件/陣列、字串/Date），以台北時區輸出 */
 function getYmdFromRow(row) {
+  if (row && row.workDate) return row.workDate; // 跨日下班卡已歸屬到上班那天
   const raw = (row && (row.date ?? row[0])) ?? null; // 物件 row.date 或 陣列 row[0]
   if (raw == null) return null;
 
